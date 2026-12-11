@@ -161,6 +161,40 @@ describe('Writing a DBF file', () => {
             error: `AFHRPW: expected a number`,
         },
         {
+            description: `DBF with invalid field value (number too large)`,
+            filename: 'PYACFL.DBF',
+            recordCount: 15,
+            newFields: [],
+            newRecord: record => ({...record, AFWKEN: 1234}),
+            firstRecord: {},
+            error: `AFWKEN: number is too large for the field (maximum length is 3 chars)`,
+        },
+        {
+            description: `DBF with invalid field value (negative number too large)`,
+            filename: 'PYACFL.DBF',
+            recordCount: 15,
+            newFields: [],
+            newRecord: record => ({...record, AFWKEN: -100}),
+            firstRecord: {},
+            error: `AFWKEN: number is too large for the field (maximum length is 3 chars)`,
+        },
+        {
+            description: `DBF with number values that fill the field or only lose fraction digits`,
+            filename: 'PYACFL.DBF',
+            recordCount: 15,
+            newFields: [],
+            newRecord: record => ({...record, AFWKEN: -99, AFACGR: 12.75, AFHRPW: 123456789}),
+            firstRecord: {AFWKEN: -99, AFACGR: 12, AFHRPW: 123456789},
+        },
+        {
+            description: `DBF with tiny number values that only lose fraction digits`,
+            filename: 'PYACFL.DBF',
+            recordCount: 15,
+            newFields: [],
+            newRecord: record => ({...record, AFHRPW: 0.1 + 0.2 - 0.3}),
+            firstRecord: {AFHRPW: 0},
+        },
+        {
             description: `DBF with invalid field value (date type mismatch)`,
             filename: 'PYACFL.DBF',
             recordCount: 15,
@@ -238,5 +272,23 @@ describe('Writing a DBF file', () => {
             expect(records[0], 'first record should match').to.deep.include(expectedFirstRecord!);
             expect(undefined).equals(expectedError);
         });
+    });
+
+    it('DBF is left unchanged when any record in a batch is invalid', async () => {
+        let dstPath = path.join(__dirname, './fixtures/invalid-batch.dbf.out');
+        try {
+            let dbf = await DBFFile.create(dstPath, [{name: 'QTY', type: 'N', size: 3}]);
+            await dbf.appendRecords([{QTY: 1}]);
+            let bytesBefore = await fs.readFile(dstPath);
+
+            let error = await dbf.appendRecords([{QTY: 2}, {QTY: 1234}, {QTY: 3}]).catch(err => err);
+            expect(error).to.be.an('error');
+            expect(error.message).equals('QTY: number is too large for the field (maximum length is 3 chars)');
+            expect(dbf.recordCount, 'the record count should be unchanged').equals(1);
+            expect((await fs.readFile(dstPath)).equals(bytesBefore), 'the file should be unchanged').equals(true);
+        }
+        finally {
+            await fs.unlink(dstPath).catch(() => {});
+        }
     });
 });
