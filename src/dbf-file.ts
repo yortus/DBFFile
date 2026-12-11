@@ -632,7 +632,7 @@ async function appendRecordsToDBF(dbf: DBFFile, records: Array<Record<string, un
 
                     case 'N': // Number
                     case 'F': // Float - appears to be treated identically to Number
-                        value = value.toString();
+                        value = value === '' ? '' : formatNumber(value, field.size);
                         value = value.slice(0, field.size);
                         while (value.length < field.size) value = ' ' + value;
                         iconv.encode(value, encoding).copy(buffer, offset, 0, field.size);
@@ -740,7 +740,7 @@ function validateRecord(fields: FieldDescriptor[], record: Record<string, unknow
             if (type === 'N' || type === 'F') {
                 // The value is written as text and cut to the field size. Cutting fraction digits only loses
                 // precision, but cutting integer digits (or exponent notation) would store a different number.
-                let text = value.toString();
+                let text = formatNumber(value, fields[i].size);
                 let dot = text.indexOf('.');
                 let neededLength = dot === -1 || text.includes('e') ? text.length : dot;
                 if (neededLength > fields[i].size) {
@@ -755,6 +755,16 @@ function validateRecord(fields: FieldDescriptor[], record: Record<string, unknow
             if (typeof value !== 'boolean') throw new Error(`${name}: expected a boolean`);
         }
     }
+}
+
+
+
+
+// Private helper function. Returns the text for an N/F value, before it is cut to the field size. Tiny values that don't
+// fit in exponent notation (eg '5.551115123125783e-17') use fixed notation, so cutting them only loses fraction digits.
+function formatNumber(value: number, size: number): string {
+    let text = value.toString();
+    return text.length > size && text.includes('e-') ? value.toFixed(20) : text;
 }
 
 

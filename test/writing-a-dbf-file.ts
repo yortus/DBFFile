@@ -187,6 +187,14 @@ describe('Writing a DBF file', () => {
             firstRecord: {AFWKEN: -99, AFACGR: 12, AFHRPW: 123456789},
         },
         {
+            description: `DBF with tiny number values that only lose fraction digits`,
+            filename: 'PYACFL.DBF',
+            recordCount: 15,
+            newFields: [],
+            newRecord: record => ({...record, AFHRPW: 0.1 + 0.2 - 0.3}),
+            firstRecord: {AFHRPW: 0},
+        },
+        {
             description: `DBF with invalid field value (date type mismatch)`,
             filename: 'PYACFL.DBF',
             recordCount: 15,
