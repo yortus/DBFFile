@@ -160,6 +160,16 @@ describe('Reading a DBF file', () => {
             deletedCount: 1,
         },
         {
+            description: 'VFP9 DBF with a blank DateTime in a deleted record',
+            filename: 'vfp9_30.dbf',
+            options: {includeDeletedRecords: true},
+            recordCount: 3,
+            dateOfLastUpdate: new Date('1919-11-06'),
+            firstRecord: {FIELD1: 'carlos manuel', FIELD3: new Date('2013-12-12 08:30:00 GMT')},
+            lastRecord: {[DELETED]: true, FIELD1: '', FIELD2: null, FIELD3: null, FIELD4: null, FIELD6: null},
+            deletedCount: 0,
+        },
+        {
             description: 'VFP9 DBF with memo file (version 0x30)',
             filename: 'vfp9_30_memo.dbf',
             recordCount: 3,

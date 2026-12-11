@@ -403,11 +403,13 @@ async function readRecordsFromDBF(dbf: DBFFile, maxCount: number) {
                             break;
 
                         case 'T': // DateTime
-                            if (buffer[offset] === 0x20) {
+                            // Blank values have a Julian day of all zeros (as written by VFP) or all spaces (as written
+                            // by this library). It is a binary number, so a single 0x20 byte doesn't mean it's blank.
+                            const julianDay = buffer.readInt32LE(offset);
+                            if (julianDay === 0 || julianDay === 0x20202020) {
                                 value = null;
                             }
                             else {
-                                const julianDay = buffer.readInt32LE(offset);
                                 const msSinceMidnight = buffer.readInt32LE(offset + 4) + 1;
                                 value = parseVfpDateTime({julianDay, msSinceMidnight});
                             }

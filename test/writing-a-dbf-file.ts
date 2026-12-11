@@ -104,6 +104,15 @@ describe('Writing a DBF file', () => {
             },
         },
         {
+            // This date is stored as Julian day 0x258C20, so the first byte of the field is the same as a space.
+            description: `VFP DBF with a DateTime value that starts with byte 0x20`,
+            filename: 'vfp9_30.dbf',
+            recordCount: 2,
+            newFields: [],
+            newRecord: record => ({...record, FIELD3: new Date('2025-01-28 10:00:00 GMT')}),
+            firstRecord: {FIELD3: new Date('2025-01-28 10:00:00 GMT')},
+        },
+        {
             description: `VFP DBF with memo file (version 0x30)`,
             filename: 'vfp9_30_memo.dbf',
             options: {fileVersion: 0x30},
