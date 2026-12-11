@@ -273,4 +273,22 @@ describe('Writing a DBF file', () => {
             expect(undefined).equals(expectedError);
         });
     });
+
+    it('DBF is left unchanged when any record in a batch is invalid', async () => {
+        let dstPath = path.join(__dirname, './fixtures/invalid-batch.dbf.out');
+        try {
+            let dbf = await DBFFile.create(dstPath, [{name: 'QTY', type: 'N', size: 3}]);
+            await dbf.appendRecords([{QTY: 1}]);
+            let bytesBefore = await fs.readFile(dstPath);
+
+            let error = await dbf.appendRecords([{QTY: 2}, {QTY: 1234}, {QTY: 3}]).catch(err => err);
+            expect(error).to.be.an('error');
+            expect(error.message).equals('QTY: number is too large for the field (maximum length is 3 chars)');
+            expect(dbf.recordCount, 'the record count should be unchanged').equals(1);
+            expect((await fs.readFile(dstPath)).equals(bytesBefore), 'the file should be unchanged').equals(true);
+        }
+        finally {
+            await fs.unlink(dstPath).catch(() => {});
+        }
+    });
 });

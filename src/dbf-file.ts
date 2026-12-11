@@ -593,6 +593,9 @@ async function readRecordsFromDBF(dbf: DBFFile, maxCount: number) {
 async function appendRecordsToDBF(dbf: DBFFile, records: Array<Record<string, unknown>>): Promise<DBFFile> {
     let fd = 0;
     try {
+        // Validate all records up front, so that an invalid record is reported before anything is written to the file.
+        for (let record of records) validateRecord(dbf.fields, record);
+
         // Open the file and create a buffer to read and write through.
         fd = await open(dbf.path, 'r+');
         let recordLength = calculateRecordLengthInBytes(dbf.fields);
@@ -606,7 +609,6 @@ async function appendRecordsToDBF(dbf: DBFFile, records: Array<Record<string, un
 
             // Write one record.
             let record = records[i];
-            validateRecord(dbf.fields, record);
             let offset = 0;
             buffer.writeUInt8(0x20, offset++); // Record deleted flag
 
