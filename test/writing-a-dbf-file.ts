@@ -204,6 +204,23 @@ describe('Writing a DBF file', () => {
             firstRecord: {AFHRPW: 0},
         },
         {
+            description: `DBF with invalid field value (integer too large)`,
+            filename: 'PYACFL.DBF',
+            recordCount: 15,
+            newFields: [{name: 'NO', type: 'I', size: 4}],
+            newRecord: (record, i) => ({...record, NO: i === 1 ? 2 ** 31 : i}),
+            firstRecord: {},
+            error: `NO: number is out of range for an integer field (-2147483648 to 2147483647)`,
+        },
+        {
+            description: `DBF with integer values at the limits of the field`,
+            filename: 'PYACFL.DBF',
+            recordCount: 15,
+            newFields: [{name: 'NO', type: 'I', size: 4}, {name: 'NO2', type: 'I', size: 4}],
+            newRecord: record => ({...record, NO: 2147483647, NO2: -2147483648}),
+            firstRecord: {NO: 2147483647, NO2: -2147483648},
+        },
+        {
             description: `DBF with invalid field value (date type mismatch)`,
             filename: 'PYACFL.DBF',
             recordCount: 15,
@@ -293,6 +310,24 @@ describe('Writing a DBF file', () => {
             let error = await dbf.appendRecords([{QTY: 2}, {QTY: 1234}, {QTY: 3}]).catch(err => err);
             expect(error).to.be.an('error');
             expect(error.message).equals('QTY: number is too large for the field (maximum length is 3 chars)');
+            expect(dbf.recordCount, 'the record count should be unchanged').equals(1);
+            expect((await fs.readFile(dstPath)).equals(bytesBefore), 'the file should be unchanged').equals(true);
+        }
+        finally {
+            await fs.unlink(dstPath).catch(() => {});
+        }
+    });
+
+    it('DBF is left unchanged when an integer value in a batch is out of range', async () => {
+        let dstPath = path.join(__dirname, './fixtures/invalid-integer-batch.dbf.out');
+        try {
+            let dbf = await DBFFile.create(dstPath, [{name: 'NO', type: 'I', size: 4}], {fileVersion: 0x30});
+            await dbf.appendRecords([{NO: 1}]);
+            let bytesBefore = await fs.readFile(dstPath);
+
+            let error = await dbf.appendRecords([{NO: 2}, {NO: -(2 ** 31) - 1}, {NO: 3}]).catch(err => err);
+            expect(error).to.be.an('error');
+            expect(error.message).equals('NO: number is out of range for an integer field (-2147483648 to 2147483647)');
             expect(dbf.recordCount, 'the record count should be unchanged').equals(1);
             expect((await fs.readFile(dstPath)).equals(bytesBefore), 'the file should be unchanged').equals(true);
         }
