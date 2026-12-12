@@ -751,6 +751,9 @@ function validateRecord(fields: FieldDescriptor[], record: Record<string, unknow
                     throw new Error(`${name}: number is too large for the field (maximum length is ${fields[i].size} chars)`);
                 }
             }
+            if (type === 'I' && (value < -2147483648 || value > 2147483647)) {
+                throw new Error(`${name}: number is out of range for an integer field (-2147483648 to 2147483647)`);
+            }
         }
         else if (type === 'D') {
             if (!(value instanceof Date)) throw new Error(`${name}: expected a date`);
