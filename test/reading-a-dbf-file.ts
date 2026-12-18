@@ -285,6 +285,16 @@ describe('Reading a DBF file', () => {
             deletedCount: 0
         },
         {
+            // GDAL (and so QGIS) stores a null number as asterisks, and a null date as zeros.
+            description: 'DBF with null values written by GDAL',
+            filename: 'gdal_nulls.dbf',
+            recordCount: 2,
+            dateOfLastUpdate: new Date('2026-12-11'),
+            firstRecord: {POP: 100, SURVEYED: new Date('2024-01-03')},
+            lastRecord: {POP: null, SURVEYED: null},
+            deletedCount: 0,
+        },
+        {
             description: 'VFP9 DBF with memo file with block size 1 (version 0x30)',
             filename: 'vfp9_memo_bs1.dbf',
             recordCount: 5,

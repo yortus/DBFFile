@@ -385,8 +385,10 @@ async function readRecordsFromDBF(dbf: DBFFile, maxCount: number) {
 
                         case 'N': // Number
                         case 'F': // Float - appears to be treated identically to Number
+                            // Blank numbers are filled with spaces, or with asterisks by some writers (eg GDAL).
                             while (len > 0 && buffer[offset] === 0x20) ++offset, --len;
-                            value = len > 0 ? parseFloat(substrAt(offset, len, encoding)) : null;
+                            let isBlank = len === 0 || buffer[offset] === 0x2a;
+                            value = isBlank ? null : parseFloat(substrAt(offset, len, encoding));
                             offset += len;
                             break;
                         
@@ -417,7 +419,9 @@ async function readRecordsFromDBF(dbf: DBFFile, maxCount: number) {
                             break;
 
                         case 'D': // Date
-                            value = buffer[offset] === 0x20 ? null : parse8CharDate(substrAt(offset, 8, encoding));
+                            // Blank dates are filled with spaces, or with zeros by some writers (eg GDAL).
+                            let date = substrAt(offset, 8, encoding);
+                            value = buffer[offset] === 0x20 || date === '00000000' ? null : parse8CharDate(date);
                             offset += 8;
                             break;
 
