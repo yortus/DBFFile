@@ -771,6 +771,12 @@ function validateRecord(fields: FieldDescriptor[], record: Record<string, unknow
         else if (type === 'D') {
             if (!(value instanceof Date)) throw new Error(`${name}: expected a date`);
             if (isNaN(value.getTime())) throw new Error(`${name}: expected a valid date`);
+            // The value is written as YYYYMMDD.
+            let year = value.getUTCFullYear();
+            if (year < 0 || year > 9999) throw new Error(`${name}: date is out of range for a date field (year must be 0 to 9999)`);
+        }
+        else if (type === 'B') {
+            if (typeof value !== 'number') throw new Error(`${name}: expected a number`);
         }
         else if (type === 'T' && value) { // NB: falsy values (eg '') are written as blanks
             if (!(value instanceof Date)) throw new Error(`${name}: expected a date`);
