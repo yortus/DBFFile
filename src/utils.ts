@@ -74,13 +74,19 @@ export function parseVfpDateTime(dt: {julianDay: number, msSinceMidnight: number
     const month = q + 2 - (12 * s4);
     const day = s3 - Math.floor(2447 * q / 80);
 
-    // Compute hour/minute/second
-    const secsSinceMidnight = Math.floor(dt.msSinceMidnight / 1_000);
+    // VFP stores some whole-second times one millisecond short (eg 08:30:00 as 08:29:59.999), so round those up. The last
+    // millisecond of the day is left as it is, because rounding it up would change the date.
+    let msSinceMidnight = dt.msSinceMidnight;
+    if (msSinceMidnight % 1_000 === 999 && msSinceMidnight !== 86_399_999) ++msSinceMidnight;
+
+    // Compute hour/minute/second/millisecond
+    const millisecond = msSinceMidnight % 1_000;
+    const secsSinceMidnight = Math.floor(msSinceMidnight / 1_000);
     const minsSinceMidnight = Math.floor(secsSinceMidnight / 60);
     const second = secsSinceMidnight % 60;
     const minute = minsSinceMidnight % 60;
     const hour = Math.floor(minsSinceMidnight / 60);
-    return new Date(Date.UTC(year, month - 1, day, hour, minute, second));
+    return new Date(Date.UTC(year, month - 1, day, hour, minute, second, millisecond));
 }
 
 
@@ -98,6 +104,6 @@ export function formatVfpDateTime(d: Date): {julianDay: number, msSinceMidnight:
     const hrs = d.getUTCHours();
     const mins = d.getUTCMinutes();
     const secs = d.getUTCSeconds();
-    const msSinceMidnight = (((hrs * 60 + mins) * 60) + secs) * 1_000;
+    const msSinceMidnight = (((hrs * 60 + mins) * 60) + secs) * 1_000 + d.getUTCMilliseconds();
     return {julianDay, msSinceMidnight};
 }
