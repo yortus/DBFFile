@@ -221,6 +221,42 @@ describe('Writing a DBF file', () => {
             firstRecord: {NO: 2147483647, NO2: -2147483648},
         },
         {
+            description: `DBF with invalid field value (NaN in a number field)`,
+            filename: 'PYACFL.DBF',
+            recordCount: 15,
+            newFields: [],
+            newRecord: record => ({...record, AFHRPW: NaN}),
+            firstRecord: {},
+            error: `AFHRPW: expected a finite number`,
+        },
+        {
+            description: `DBF with invalid field value (infinity in a number field)`,
+            filename: 'PYACFL.DBF',
+            recordCount: 15,
+            newFields: [{name: 'NUM', type: 'N', size: 10}],
+            newRecord: record => ({...record, NUM: -Infinity}),
+            firstRecord: {},
+            error: `NUM: expected a finite number`,
+        },
+        {
+            description: `DBF with invalid field value (NaN in an integer field)`,
+            filename: 'PYACFL.DBF',
+            recordCount: 15,
+            newFields: [{name: 'NO', type: 'I', size: 4}],
+            newRecord: record => ({...record, NO: NaN}),
+            firstRecord: {},
+            error: `NO: expected a finite number`,
+        },
+        {
+            description: `DBF with invalid field value (invalid date in a DateTime field)`,
+            filename: 'vfp9_30.dbf',
+            recordCount: 2,
+            newFields: [],
+            newRecord: record => ({...record, FIELD3: new Date('invalid')}),
+            firstRecord: {},
+            error: `FIELD3: expected a valid date`,
+        },
+        {
             description: `DBF with invalid field value (date type mismatch)`,
             filename: 'PYACFL.DBF',
             recordCount: 15,
@@ -334,5 +370,42 @@ describe('Writing a DBF file', () => {
         finally {
             await fs.unlink(dstPath).catch(() => {});
         }
+    });
+
+    const invalidValueTests: Array<{description: string, field: FieldDescriptor, valid: unknown, invalid: unknown, error: string}> = [
+        {
+            description: 'NaN currency value',
+            field: {name: 'PRICE', type: 'Y', size: 8},
+            valid: 1.5,
+            invalid: NaN,
+            error: 'PRICE: expected a finite number',
+        },
+        {
+            description: 'invalid date',
+            field: {name: 'SOLD', type: 'D', size: 8},
+            valid: new Date('2024-01-03'),
+            invalid: new Date('invalid'),
+            error: 'SOLD: expected a valid date',
+        },
+    ];
+    invalidValueTests.forEach(({description, field, valid, invalid, error: expectedError}) => {
+        it(`DBF is left unchanged when a batch contains an invalid value (${description})`, async () => {
+            let dstPath = path.join(__dirname, `./fixtures/invalid-${field.name}-batch.dbf.out`);
+            try {
+                let dbf = await DBFFile.create(dstPath, [field], {fileVersion: 0x30});
+                await dbf.appendRecords([{[field.name]: valid}]);
+                let bytesBefore = await fs.readFile(dstPath);
+
+                let batch = [valid, invalid, valid].map(value => ({[field.name]: value}));
+                let error = await dbf.appendRecords(batch).catch(err => err);
+                expect(error).to.be.an('error');
+                expect(error.message).equals(expectedError);
+                expect(dbf.recordCount, 'the record count should be unchanged').equals(1);
+                expect((await fs.readFile(dstPath)).equals(bytesBefore), 'the file should be unchanged').equals(true);
+            }
+            finally {
+                await fs.unlink(dstPath).catch(() => {});
+            }
+        });
     });
 });

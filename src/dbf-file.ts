@@ -745,6 +745,8 @@ function validateRecord(fields: FieldDescriptor[], record: Record<string, unknow
         }
         else if (type === 'N' || type === 'F' || type === 'I' || type === 'Y') {
             if (typeof value !== 'number') throw new Error(`${name}: expected a number`);
+            // These types have no way to store NaN or Infinity. (Type 'B' does, so it isn't checked here).
+            if (!Number.isFinite(value)) throw new Error(`${name}: expected a finite number`);
             if (type === 'N' || type === 'F') {
                 // The value is written as text and cut to the field size. Cutting fraction digits only loses
                 // precision, but cutting integer digits (or exponent notation) would store a different number.
@@ -761,6 +763,10 @@ function validateRecord(fields: FieldDescriptor[], record: Record<string, unknow
         }
         else if (type === 'D') {
             if (!(value instanceof Date)) throw new Error(`${name}: expected a date`);
+            if (isNaN(value.getTime())) throw new Error(`${name}: expected a valid date`);
+        }
+        else if (type === 'T') {
+            if (value instanceof Date && isNaN(value.getTime())) throw new Error(`${name}: expected a valid date`);
         }
         else if (type === 'L') {
             if (typeof value !== 'boolean') throw new Error(`${name}: expected a boolean`);
