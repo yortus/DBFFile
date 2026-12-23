@@ -1,5 +1,6 @@
 import {expect} from 'chai';
 import {DBFFile, FieldDescriptor, OpenOptions, DELETED} from 'dbffile';
+import {promises as fs} from 'fs';
 import * as path from 'path';
 
 
@@ -447,5 +448,42 @@ describe('Reading a DBF file', () => {
             expect(dbf.recordCount - records.length, 'deleted records should match').equals(expectedDeletedCount);
             expect(undefined).equals(expectedError);
         });
+    });
+
+    it('reads a very large memo value in a reasonable time', async function () {
+        // This takes about a second if the time is proportional to the memo size, but about a minute if the
+        // value read so far is copied again for every block.
+        this.timeout(20_000);
+        let dbfPath = path.join(__dirname, './fixtures/large-memo.out.dbf');
+        let dbtPath = path.join(__dirname, './fixtures/large-memo.out.dbt');
+        try {
+            // Make a dBase III file with a single 'M' field, and one record that points to block 1 of the memo file.
+            let header = Buffer.alloc(65);
+            header.writeUInt8(0x83, 0); // Version
+            header.writeUInt8(124, 1); // Last update (YY-MM-DD)
+            header.writeUInt8(1, 2);
+            header.writeUInt8(1, 3);
+            header.writeUInt32LE(1, 4); // Record count
+            header.writeUInt16LE(65, 8); // Header length
+            header.writeUInt16LE(11, 10); // Record length
+            header.write('NOTE', 32); // Field name
+            header.write('M', 43); // Field type
+            header.writeUInt8(10, 48); // Field size
+            header.writeUInt8(0x0d, 64); // Header terminator
+            await fs.writeFile(dbfPath, Buffer.concat([header, Buffer.from('          1\x1a')]));
+
+            // Make the memo file. The lines are numbered so that lost or reordered blocks would be detected.
+            let memo = Array.from({length: 1024 * 1024}, (_, i) => `line ${String(i).padStart(10, '0')}\n`).join('');
+            await fs.writeFile(dbtPath, Buffer.concat([Buffer.alloc(512), Buffer.from(memo + '\x1a\x1a')]));
+
+            let dbf = await DBFFile.open(dbfPath);
+            let records = await dbf.readRecords();
+            expect(records.length).equals(1);
+            expect(records[0].NOTE === memo, 'the memo value should match').equals(true);
+        }
+        finally {
+            await fs.unlink(dbfPath).catch(() => {});
+            await fs.unlink(dbtPath).catch(() => {});
+        }
     });
 });
