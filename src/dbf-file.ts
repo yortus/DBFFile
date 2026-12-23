@@ -412,7 +412,7 @@ async function readRecordsFromDBF(dbf: DBFFile, maxCount: number) {
                                 value = null;
                             }
                             else {
-                                const msSinceMidnight = buffer.readInt32LE(offset + 4) + 1;
+                                const msSinceMidnight = buffer.readInt32LE(offset + 4);
                                 value = parseVfpDateTime({julianDay, msSinceMidnight});
                             }
                             offset += 8;
