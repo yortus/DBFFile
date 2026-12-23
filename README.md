@@ -106,6 +106,10 @@ A more forgiving approach to reading .dbf files is now provided by passing the o
 are all tolerated. Unsupported/missing field types are still present in the `fields` field descriptors, but will be missing in
 the record data returned by the `readRecords(...)` method.
 
+Truncated files (ie with fewer records than the file header says) are also tolerated in this mode. Only the records that
+are really in the file are returned, so there may be fewer than `recordCount`. In the default 'strict' mode, reading past
+the end of a truncated file is reported as an error.
+
 
 ### API
 
@@ -171,7 +175,7 @@ interface OpenOptions {
      *   issue a descriptive error.
      * - 'loose': ignore unrecognised file versions, unsupported field types, and missing memo files and attempt to
      *   continue reading the file. Any unsupported field types encountered will be present in field descriptors but
-     *   missing from read records.
+     *   missing from read records. If the file is truncated, only the records that are really there are read.
      */
     readMode?: 'strict' | 'loose'
 

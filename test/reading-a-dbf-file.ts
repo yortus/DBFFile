@@ -486,4 +486,83 @@ describe('Reading a DBF file', () => {
             await fs.unlink(dbtPath).catch(() => {});
         }
     });
+
+    describe('Truncated files', () => {
+        let dbfPath = path.join(__dirname, './fixtures/truncated.out.dbf');
+        let removeFiles = () => Promise.all(['.dbf', '.dbt', '.fpt'].map(ext => {
+            return fs.unlink(dbfPath.replace('.dbf', ext)).catch(() => {});
+        }));
+        beforeEach(removeFiles);
+        afterEach(removeFiles);
+
+        // Make a file whose header says 2500 records, but that ends halfway through record 1701.
+        async function createTruncatedFile() {
+            let dbf = await DBFFile.create(dbfPath, [{name: 'ID', type: 'N', size: 9}]);
+            await dbf.appendRecords(Array.from({length: 2500}, (_, i) => ({ID: i + 1})));
+            await fs.truncate(dbfPath, dbf._headerLength + 10 * 1700 + 5);
+        }
+        let expectedIds = Array.from({length: 1700}, (_, i) => i + 1);
+
+        async function readAll(dbf: DBFFile) {
+            return dbf.readRecords();
+        }
+        async function readBatches(dbf: DBFFile) {
+            let records: Array<Record<string, unknown>> = [];
+            while (true) {
+                let batch = await dbf.readRecords(300);
+                if (batch.length === 0) return records;
+                records.push(...batch);
+            }
+        }
+        async function readIterator(dbf: DBFFile) {
+            let records: Array<Record<string, unknown>> = [];
+            for await (let record of dbf) records.push(record);
+            return records;
+        }
+
+        for (let readRecords of [readAll, readBatches, readIterator]) {
+            it(`fails in 'strict' mode when records are missing (${readRecords.name})`, async () => {
+                await createTruncatedFile();
+                let message = '';
+                await readRecords(await DBFFile.open(dbfPath)).catch(err => message = err.message);
+                expect(message).contains('is truncated: expected 2500 records but found 1700');
+            });
+
+            it(`returns only the whole records in 'loose' mode (${readRecords.name})`, async () => {
+                await createTruncatedFile();
+                let records = await readRecords(await DBFFile.open(dbfPath, {readMode: 'loose'}));
+                expect(records.map(r => r.ID)).deep.equals(expectedIds);
+            });
+        }
+
+        // Cut each memo file short at many places. Reading must then give the correct records or fail with an error.
+        for (let filename of ['dbase_83.dbt', 'dbase_8b.dbt', 'vfp9_30_memo.fpt', 'vfp9_memo_bs1.fpt']) {
+            it(`never returns wrong memo values (${filename})`, async () => {
+                let memoPath = path.join(__dirname, './fixtures', filename);
+                let sourcePath = memoPath.slice(0, -4) + '.dbf';
+                let options: OpenOptions = {readMode: 'loose'};
+                let expected = await (await DBFFile.open(sourcePath, options)).readRecords();
+                await fs.copyFile(sourcePath, dbfPath);
+
+                let memo = await fs.readFile(memoPath);
+                let step = Math.ceil(memo.length / 100);
+                let errorCount = 0;
+                for (let size = 8; size < memo.length; size += step) { // the first 8 bytes hold the block size
+                    await fs.writeFile(dbfPath.slice(0, -4) + path.extname(filename), memo.slice(0, size));
+                    let dbf = await DBFFile.open(dbfPath, options);
+                    let records: unknown[];
+                    try {
+                        records = await dbf.readRecords();
+                    }
+                    catch (err: any) {
+                        expect(err.message).equals('Error reading memo file (read past end).');
+                        ++errorCount;
+                        continue;
+                    }
+                    expect(records, `records with memo file cut to ${size} bytes`).deep.equals(expected);
+                }
+                expect(errorCount).greaterThan(0);
+            });
+        }
+    });
 });

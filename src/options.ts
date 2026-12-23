@@ -14,7 +14,7 @@ export interface OpenOptions {
      *   issue a descriptive error.
      * - 'loose': ignore unrecognised file versions, unsupported field types, and missing memo files and attempt to
      *   continue reading the file. Any unsupported field types encountered will be present in field descriptors but
-     *   missing from read records.
+     *   missing from read records. If the file is truncated, only the records that are really there are read.
      */
     readMode?: 'strict' | 'loose'
 

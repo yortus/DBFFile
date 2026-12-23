@@ -354,8 +354,21 @@ async function readRecordsFromDBF(dbf: DBFFile, maxCount: number) {
             // Quit when there are no more records to read.
             if (recordCountToRead === 0) break;
 
-            // Read the chunk of records into the buffer.
-            await read(fd, buffer, 0, recordLength * recordCountToRead, currentPosition);
+            // Read the chunk of records into the buffer. The file may be truncated, ie shorter than the header says, so
+            // only use the whole records that were actually read. The rest of the buffer holds data from earlier reads.
+            let {bytesRead} = await read(fd, buffer, 0, recordLength * recordCountToRead, currentPosition);
+            recordCountToRead = Math.floor(bytesRead / recordLength);
+            if (recordCountToRead === 0) {
+                if (dbf._readMode !== 'loose') {
+                    throw new Error(
+                        `File '${dbf.path}' is truncated: expected ${dbf.recordCount} records but found ${dbf._recordsRead}.`
+                    );
+                }
+
+                // In 'loose' mode, just stop here, and mark all records as read so that async iteration also stops.
+                dbf._recordsRead = dbf.recordCount;
+                break;
+            }
             dbf._recordsRead += recordCountToRead;
             currentPosition += recordLength * recordCountToRead;
 
@@ -458,20 +471,28 @@ async function readRecordsFromDBF(dbf: DBFFile, maxCount: number) {
                             // Read the memo data from the memo file. We use a while loop here to read one block-sized
                             // chunk at a time, since memo values can be larger than the block size.
                             while (true) {
+                                // Keep track of how many bytes were actually read, since the memo file may be truncated.
+                                // The rest of memoBuf holds data from earlier reads.
+                                let memoBytesRead = 0;
+                                let expectMemoBytes = (count: number) => {
+                                    if (memoBytesRead < count) throw new Error(`Error reading memo file (read past end).`);
+                                };
                                 if (memoBlockSize > 1) {
                                     // Read the next block-sized chunk from the memo file.
-                                    await read(memoFd, memoBuf, 0, memoBlockSize, blockIndex * memoBlockSize);
+                                    memoBytesRead = (await read(memoFd, memoBuf, 0, memoBlockSize, blockIndex * memoBlockSize)).bytesRead;
                                 }
                                 else {
                                     // VFP9 with block size 1. This means the block size is variable to fit each value.
                                     // Read the memo length from the block header.
                                     memoBuf = memoBuf.length >= 4 ? memoBuf : Buffer.alloc(4);
-                                    await read(memoFd, memoBuf, 0, 4, blockIndex + 4);
+                                    memoBytesRead = (await read(memoFd, memoBuf, 0, 4, blockIndex + 4)).bytesRead;
+                                    expectMemoBytes(4);
                                     len = memoBuf.readInt32BE(0);
 
                                     // read the entire memo value (without the header).
                                     memoBuf = Buffer.alloc(len);
-                                    await read(memoFd, memoBuf, 0, len, blockIndex + 8);
+                                    memoBytesRead = (await read(memoFd, memoBuf, 0, len, blockIndex + 8)).bytesRead;
+                                    expectMemoBytes(len);
                                 }
 
                                 // Handle first/next block of dBase III memo data.
@@ -487,8 +508,8 @@ async function readRecordsFromDBF(dbf: DBFFile, maxCount: number) {
                                     // If the terminator is not found in the current block-sized buffer, then the memo
                                     // value must be larger than a single block size. In that case, we continue the loop
                                     // and read the next block-sized chunk, and so on until the terminator is found.
-                                    let eos = memoBuf.indexOf('\x1A');
-                                    chunks.push(Buffer.from(memoBuf.slice(0, eos === -1 ? memoBlockSize : eos))); // copy, as memoBuf is reused
+                                    let eos = memoBuf.slice(0, memoBytesRead).indexOf('\x1A');
+                                    chunks.push(Buffer.from(memoBuf.slice(0, eos === -1 ? memoBytesRead : eos))); // copy, as memoBuf is reused
                                     if (eos !== -1) {
                                         value = iconv.decode(Buffer.concat(chunks), encoding);
                                         break; // break out of the loop once we've found the terminator.
@@ -504,11 +525,15 @@ async function readRecordsFromDBF(dbf: DBFFile, maxCount: number) {
                                     // If this is the first block of the memo, then read the field length.
                                     // Otherwise, we must have already read the length in a previous loop iteration.
                                     let isFirstBlockOfMemo = memoBuf.readInt32LE(0) === 0x0008FFFF;
-                                    if (isFirstBlockOfMemo) len = memoBuf.readUInt32LE(4) - 8;
+                                    if (isFirstBlockOfMemo) {
+                                        expectMemoBytes(8);
+                                        len = memoBuf.readUInt32LE(4) - 8;
+                                    }
 
                                     // Read the chunk of memo data, and break out of the loop when all read.
                                     let skip = isFirstBlockOfMemo ? 8 : 0;
                                     let take = Math.min(len, memoBlockSize - skip);
+                                    expectMemoBytes(skip + take);
                                     chunks.push(Buffer.from(memoBuf.slice(skip, skip + take))); // copy, as memoBuf is reused
                                     len -= take;
                                     if (len === 0) {
@@ -538,6 +563,7 @@ async function readRecordsFromDBF(dbf: DBFFile, maxCount: number) {
                                     }
 
                                     if (chunks.length === 0) {
+                                        expectMemoBytes(8);
                                         const memoType = memoBuf.readInt32BE(0);
                                         if (memoType != 1) break;
                                         len = memoBuf.readInt32BE(4);
@@ -546,6 +572,7 @@ async function readRecordsFromDBF(dbf: DBFFile, maxCount: number) {
 
                                     // Read the chunk of memo data, and break out of the loop when all read.
                                     let take = Math.min(len, memoBlockSize - skip);
+                                    expectMemoBytes(skip + take);
                                     chunks.push(Buffer.from(memoBuf.slice(skip, skip + take))); // copy, as memoBuf is reused
                                     len -= take;
                                     if (len === 0) {
