@@ -745,6 +745,8 @@ function validateRecord(fields: FieldDescriptor[], record: Record<string, unknow
         }
         else if (type === 'N' || type === 'F' || type === 'I' || type === 'Y') {
             if (typeof value !== 'number') throw new Error(`${name}: expected a number`);
+            // These types have no way to store NaN or Infinity. (Type 'B' does, so it isn't checked here).
+            if (!Number.isFinite(value)) throw new Error(`${name}: expected a finite number`);
             if (type === 'N' || type === 'F') {
                 // The value is written as text and cut to the field size. Cutting fraction digits only loses
                 // precision, but cutting integer digits (or exponent notation) would store a different number.
@@ -758,9 +760,27 @@ function validateRecord(fields: FieldDescriptor[], record: Record<string, unknow
             if (type === 'I' && (value < -2147483648 || value > 2147483647)) {
                 throw new Error(`${name}: number is out of range for an integer field (-2147483648 to 2147483647)`);
             }
+            if (type === 'Y') {
+                // The value is written as a 64-bit integer, in units of 1/10000.
+                let scaled = Math.round(value * 10_000);
+                if (scaled < -(2 ** 63) || scaled >= 2 ** 63) {
+                    throw new Error(`${name}: number is out of range for a currency field (-922337203685477.5808 to 922337203685477.5807)`);
+                }
+            }
         }
         else if (type === 'D') {
             if (!(value instanceof Date)) throw new Error(`${name}: expected a date`);
+            if (isNaN(value.getTime())) throw new Error(`${name}: expected a valid date`);
+            // The value is written as YYYYMMDD.
+            let year = value.getUTCFullYear();
+            if (year < 0 || year > 9999) throw new Error(`${name}: date is out of range for a date field (year must be 0 to 9999)`);
+        }
+        else if (type === 'B') {
+            if (typeof value !== 'number') throw new Error(`${name}: expected a number`);
+        }
+        else if (type === 'T' && value) { // NB: falsy values (eg '') are written as blanks
+            if (!(value instanceof Date)) throw new Error(`${name}: expected a date`);
+            if (isNaN(value.getTime())) throw new Error(`${name}: expected a valid date`);
         }
         else if (type === 'L') {
             if (typeof value !== 'boolean') throw new Error(`${name}: expected a boolean`);

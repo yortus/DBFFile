@@ -221,6 +221,66 @@ describe('Writing a DBF file', () => {
             firstRecord: {NO: 2147483647, NO2: -2147483648},
         },
         {
+            description: `DBF with invalid field value (NaN in a number field)`,
+            filename: 'PYACFL.DBF',
+            recordCount: 15,
+            newFields: [],
+            newRecord: record => ({...record, AFHRPW: NaN}),
+            firstRecord: {},
+            error: `AFHRPW: expected a finite number`,
+        },
+        {
+            description: `DBF with invalid field value (infinity in a number field)`,
+            filename: 'PYACFL.DBF',
+            recordCount: 15,
+            newFields: [{name: 'NUM', type: 'N', size: 10}],
+            newRecord: record => ({...record, NUM: -Infinity}),
+            firstRecord: {},
+            error: `NUM: expected a finite number`,
+        },
+        {
+            description: `DBF with invalid field value (NaN in an integer field)`,
+            filename: 'PYACFL.DBF',
+            recordCount: 15,
+            newFields: [{name: 'NO', type: 'I', size: 4}],
+            newRecord: record => ({...record, NO: NaN}),
+            firstRecord: {},
+            error: `NO: expected a finite number`,
+        },
+        {
+            description: `DBF with invalid field value (invalid date in a DateTime field)`,
+            filename: 'vfp9_30.dbf',
+            recordCount: 2,
+            newFields: [],
+            newRecord: record => ({...record, FIELD3: new Date('invalid')}),
+            firstRecord: {},
+            error: `FIELD3: expected a valid date`,
+        },
+        {
+            description: `DBF with currency values near the limits of the field`,
+            filename: 'PYACFL.DBF',
+            recordCount: 15,
+            newFields: [{name: 'MAX', type: 'Y', size: 8}, {name: 'MIN', type: 'Y', size: 8}],
+            newRecord: record => ({...record, MAX: 922337203685477, MIN: -922337203685477}),
+            firstRecord: {MAX: 922337203685477, MIN: -922337203685477},
+        },
+        {
+            description: `DBF with date values at the limits of the field`,
+            filename: 'PYACFL.DBF',
+            recordCount: 15,
+            newFields: [{name: 'MIN', type: 'D', size: 8}, {name: 'MAX', type: 'D', size: 8}],
+            newRecord: record => ({...record, MIN: new Date('0000-01-01'), MAX: new Date('9999-12-31')}),
+            firstRecord: {MIN: new Date('0000-01-01'), MAX: new Date('9999-12-31')},
+        },
+        {
+            description: `VFP DBF with an empty string in a DateTime field`,
+            filename: 'vfp9_30.dbf',
+            recordCount: 2,
+            newFields: [],
+            newRecord: record => ({...record, FIELD3: ''}),
+            firstRecord: {FIELD3: null},
+        },
+        {
             description: `DBF with invalid field value (date type mismatch)`,
             filename: 'PYACFL.DBF',
             recordCount: 15,
@@ -334,5 +394,91 @@ describe('Writing a DBF file', () => {
         finally {
             await fs.unlink(dstPath).catch(() => {});
         }
+    });
+
+    const invalidValueTests: Array<{description: string, field: FieldDescriptor, valid: unknown, invalid: unknown, error: string}> = [
+        {
+            description: 'NaN currency value',
+            field: {name: 'PRICE', type: 'Y', size: 8},
+            valid: 1.5,
+            invalid: NaN,
+            error: 'PRICE: expected a finite number',
+        },
+        {
+            description: 'currency value too large',
+            field: {name: 'PRICE', type: 'Y', size: 8},
+            valid: 1.5,
+            invalid: 922337203685478,
+            error: 'PRICE: number is out of range for a currency field (-922337203685477.5808 to 922337203685477.5807)',
+        },
+        {
+            description: 'currency value too small',
+            field: {name: 'PRICE', type: 'Y', size: 8},
+            valid: 1.5,
+            invalid: -922337203685478,
+            error: 'PRICE: number is out of range for a currency field (-922337203685477.5808 to 922337203685477.5807)',
+        },
+        {
+            description: 'date with a year above 9999',
+            field: {name: 'SOLD', type: 'D', size: 8},
+            valid: new Date('2024-01-03'),
+            invalid: new Date('+020223-01-15'),
+            error: 'SOLD: date is out of range for a date field (year must be 0 to 9999)',
+        },
+        {
+            description: 'date with a year below 0',
+            field: {name: 'SOLD', type: 'D', size: 8},
+            valid: new Date('2024-01-03'),
+            invalid: new Date('-000001-12-31'),
+            error: 'SOLD: date is out of range for a date field (year must be 0 to 9999)',
+        },
+        {
+            description: 'string in a double field',
+            field: {name: 'RATIO', type: 'B', size: 8, decimalPlaces: 2},
+            valid: 1.5,
+            invalid: 'abc',
+            error: 'RATIO: expected a number',
+        },
+        {
+            description: 'bigint in a double field',
+            field: {name: 'RATIO', type: 'B', size: 8, decimalPlaces: 2},
+            valid: 1.5,
+            invalid: BigInt(10),
+            error: 'RATIO: expected a number',
+        },
+        {
+            description: 'string in a DateTime field',
+            field: {name: 'SOLDAT', type: 'T', size: 8},
+            valid: new Date('2024-01-03T10:00:00Z'),
+            invalid: '2024-01-03',
+            error: 'SOLDAT: expected a date',
+        },
+        {
+            description: 'invalid date',
+            field: {name: 'SOLD', type: 'D', size: 8},
+            valid: new Date('2024-01-03'),
+            invalid: new Date('invalid'),
+            error: 'SOLD: expected a valid date',
+        },
+    ];
+    invalidValueTests.forEach(({description, field, valid, invalid, error: expectedError}) => {
+        it(`DBF is left unchanged when a batch contains an invalid value (${description})`, async () => {
+            let dstPath = path.join(__dirname, `./fixtures/invalid-${field.name}-batch.dbf.out`);
+            try {
+                let dbf = await DBFFile.create(dstPath, [field], {fileVersion: 0x30});
+                await dbf.appendRecords([{[field.name]: valid}]);
+                let bytesBefore = await fs.readFile(dstPath);
+
+                let batch = [valid, invalid, valid].map(value => ({[field.name]: value}));
+                let error = await dbf.appendRecords(batch).catch(err => err);
+                expect(error).to.be.an('error');
+                expect(error.message).equals(expectedError);
+                expect(dbf.recordCount, 'the record count should be unchanged').equals(1);
+                expect((await fs.readFile(dstPath)).equals(bytesBefore), 'the file should be unchanged').equals(true);
+            }
+            finally {
+                await fs.unlink(dstPath).catch(() => {});
+            }
+        });
     });
 });
