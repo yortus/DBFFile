@@ -642,6 +642,16 @@ async function appendRecordsToDBF(dbf: DBFFile, records: Array<Record<string, un
         // Calculate the file position at which to start appending.
         let currentPosition = dbf._headerLength + dbf.recordCount * recordLength;
 
+        // Don't append to a truncated file, in either read mode. The new records would be written after a gap, and the gap
+        // would then be read back as made-up records. A missing EOF marker is fine, since many files don't have one.
+        let fileSize = (await stat(dbf.path)).size;
+        if (fileSize < currentPosition) {
+            let foundCount = Math.max(0, Math.floor((fileSize - dbf._headerLength) / recordLength));
+            throw new Error(
+                `Cannot append to truncated file '${dbf.path}': expected ${dbf.recordCount} records but found ${foundCount}.`
+            );
+        }
+
         // Write the records.
         for (let i = 0; i < records.length; ++i) {
 

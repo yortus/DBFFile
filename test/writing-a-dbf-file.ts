@@ -538,4 +538,49 @@ describe('Writing a DBF file', () => {
             }
         });
     });
+
+    describe('Appending to files that end early', () => {
+        let dstPath = path.join(__dirname, './fixtures/ends-early.dbf.out');
+        let removeFile = () => fs.unlink(dstPath).catch(() => {});
+        beforeEach(removeFile);
+        afterEach(removeFile);
+
+        // Make a file whose header says 5 records, then cut it to the given number of bytes after the header.
+        // Each record is 10 bytes.
+        async function createFile(bytesAfterHeader: number) {
+            let dbf = await DBFFile.create(dstPath, [{name: 'ID', type: 'N', size: 9}]);
+            await dbf.appendRecords([1, 2, 3, 4, 5].map(ID => ({ID})));
+            await fs.truncate(dstPath, dbf._headerLength + bytesAfterHeader);
+        }
+
+        const truncatedTests = [
+            {description: 'whole records missing', bytesAfterHeader: 30, foundCount: 3},
+            {description: 'last byte missing', bytesAfterHeader: 49, foundCount: 4},
+            {description: 'all records missing', bytesAfterHeader: 0, foundCount: 0},
+        ];
+        for (let readMode of ['strict', 'loose'] as const) {
+            truncatedTests.forEach(({description, bytesAfterHeader, foundCount}) => {
+                it(`truncated DBF is left unchanged in '${readMode}' mode (${description})`, async () => {
+                    await createFile(bytesAfterHeader);
+                    let bytesBefore = await fs.readFile(dstPath);
+
+                    let dbf = await DBFFile.open(dstPath, {readMode});
+                    let error = await dbf.appendRecords([{ID: 6}]).catch(err => err);
+                    expect(error).to.be.an('error');
+                    expect(error.message).equals(
+                        `Cannot append to truncated file '${dstPath}': expected 5 records but found ${foundCount}.`
+                    );
+                    expect(dbf.recordCount, 'the record count should be unchanged').equals(5);
+                    expect((await fs.readFile(dstPath)).equals(bytesBefore), 'the file should be unchanged').equals(true);
+                });
+            });
+        }
+
+        it('can append to a complete DBF that has no EOF marker', async () => {
+            await createFile(50);
+            await (await DBFFile.open(dstPath)).appendRecords([{ID: 6}]);
+            let records = await (await DBFFile.open(dstPath)).readRecords();
+            expect(records.map(r => r.ID)).deep.equals([1, 2, 3, 4, 5, 6]);
+        });
+    });
 });
