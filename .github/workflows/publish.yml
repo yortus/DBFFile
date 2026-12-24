@@ -46,7 +46,7 @@ jobs:
     if: needs.check.outputs.needed == 'true' && github.repository == 'yortus/DBFFile'
     runs-on: ubuntu-latest
     permissions:
-      contents: write # to push the release tag
+      contents: write # to push the release tag and create the GitHub release
       id-token: write # required for OIDC; npm derives provenance attestations from it
     steps:
       - uses: actions/checkout@v7
@@ -75,4 +75,17 @@ jobs:
           else
             git tag "v$VERSION"
             git push origin "v$VERSION"
+          fi
+
+      # The notes are generated from the pull requests merged since the previous release.
+      # They can be edited on GitHub afterwards.
+      - name: Create the GitHub release
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "v$VERSION" >/dev/null 2>&1; then
+            echo "release v$VERSION already exists - leaving it as it is"
+          else
+            gh release create "v$VERSION" --verify-tag --title "v$VERSION" --generate-notes
           fi
