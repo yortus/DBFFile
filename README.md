@@ -109,7 +109,7 @@ the record data returned by the `readRecords(...)` method.
 Truncated files (ie with fewer records than the file header says) are also tolerated in this mode. Only the records that
 are really in the file are returned, so there may be fewer than `recordCount`. If a memo value runs past the end of the
 memo file, that field will be missing from the record. In the default 'strict' mode, reading past the end of a truncated
-file is reported as an error.
+file is reported as an error. Appending records to a truncated file is an error in both modes.
 
 
 ### API
