@@ -486,4 +486,123 @@ describe('Reading a DBF file', () => {
             await fs.unlink(dbtPath).catch(() => {});
         }
     });
+
+    describe('Truncated files', () => {
+        let dbfPath = path.join(__dirname, './fixtures/truncated.out.dbf');
+        let removeFiles = () => Promise.all(['.dbf', '.dbt', '.fpt'].map(ext => {
+            return fs.unlink(dbfPath.replace('.dbf', ext)).catch(() => {});
+        }));
+        beforeEach(removeFiles);
+        afterEach(removeFiles);
+
+        // Make a file whose header says 2500 records, but that ends halfway through record 1701.
+        async function createTruncatedFile() {
+            let dbf = await DBFFile.create(dbfPath, [{name: 'ID', type: 'N', size: 9}]);
+            await dbf.appendRecords(Array.from({length: 2500}, (_, i) => ({ID: i + 1})));
+            await fs.truncate(dbfPath, dbf._headerLength + 10 * 1700 + 5);
+        }
+        let expectedIds = Array.from({length: 1700}, (_, i) => i + 1);
+
+        async function readAll(dbf: DBFFile) {
+            return dbf.readRecords();
+        }
+        async function readBatches(dbf: DBFFile) {
+            let records: Array<Record<string, unknown>> = [];
+            while (true) {
+                let batch = await dbf.readRecords(300);
+                if (batch.length === 0) return records;
+                records.push(...batch);
+            }
+        }
+        async function readIterator(dbf: DBFFile) {
+            let records: Array<Record<string, unknown>> = [];
+            for await (let record of dbf) records.push(record);
+            return records;
+        }
+
+        for (let readRecords of [readAll, readBatches, readIterator]) {
+            it(`fails in 'strict' mode when records are missing (${readRecords.name})`, async () => {
+                await createTruncatedFile();
+                let message = '';
+                await readRecords(await DBFFile.open(dbfPath)).catch(err => message = err.message);
+                expect(message).contains('is truncated: expected 2500 records but found 1700');
+            });
+
+            it(`returns only the whole records in 'loose' mode (${readRecords.name})`, async () => {
+                await createTruncatedFile();
+                let records = await readRecords(await DBFFile.open(dbfPath, {readMode: 'loose'}));
+                expect(records.map(r => r.ID)).deep.equals(expectedIds);
+            });
+        }
+
+        // Cut each memo file short at many places. In 'strict' mode, reading must then give the correct records or fail with
+        // an error. In 'loose' mode, all records must be returned, and only memo values may be missing from them.
+        for (let filename of ['dbase_83.dbt', 'dbase_8b.dbt', 'vfp9_30_memo.fpt', 'vfp9_memo_bs1.fpt']) {
+            it(`never returns wrong memo values (${filename})`, async () => {
+                let memoPath = path.join(__dirname, './fixtures', filename);
+                let sourcePath = memoPath.slice(0, -4) + '.dbf';
+                let source = await DBFFile.open(sourcePath);
+                let memoNames = source.fields.filter(f => f.type === 'M').map(f => f.name);
+                let expected = await source.readRecords();
+                await fs.copyFile(sourcePath, dbfPath);
+
+                let memo = await fs.readFile(memoPath);
+                let step = Math.ceil(memo.length / 100);
+                let errorCount = 0;
+                let missingCount = 0;
+                for (let size = 8; size < memo.length; size += step) { // the first 8 bytes hold the block size
+                    await fs.writeFile(dbfPath.slice(0, -4) + path.extname(filename), memo.slice(0, size));
+                    let message = `records with memo file cut to ${size} bytes`;
+
+                    let looseRecords = await (await DBFFile.open(dbfPath, {readMode: 'loose'})).readRecords();
+                    let missingBefore = missingCount;
+                    let restored = looseRecords.map((record, i) => {
+                        let missing = memoNames.filter(name => !(name in record));
+                        missingCount += missing.length;
+                        return missing.reduce((rec, name) => ({...rec, [name]: expected[i][name]}), record);
+                    });
+                    expect(restored, message).deep.equals(expected);
+
+                    let strictRecords: unknown[] | undefined;
+                    try {
+                        strictRecords = await (await DBFFile.open(dbfPath)).readRecords();
+                    }
+                    catch (err: any) {
+                        expect(err.message).equals('Error reading memo file (read past end).');
+                        ++errorCount;
+                    }
+                    if (strictRecords) expect(strictRecords, message).deep.equals(expected);
+
+                    // Both modes must agree about whether anything is missing.
+                    expect(strictRecords === undefined, message).equals(missingCount > missingBefore);
+                }
+                expect(errorCount).greaterThan(0);
+            });
+
+            it(`skips only the bad memo value in 'loose' mode when a record points past the end (${filename})`, async () => {
+                let memoPath = path.join(__dirname, './fixtures', filename);
+                let sourcePath = memoPath.slice(0, -4) + '.dbf';
+                let source = await DBFFile.open(sourcePath);
+                let expected = await source.readRecords();
+
+                // Point the first memo field of the first record past the end of the memo file, which is left complete.
+                let fieldIndex = source.fields.findIndex(f => f.type === 'M');
+                let {name, size} = source.fields[fieldIndex];
+                let offset = source.fields.slice(0, fieldIndex).reduce((sum, f) => sum + f.size, source._headerLength + 1);
+                let data = await fs.readFile(sourcePath);
+                if (size === 4) data.writeInt32LE(9000000, offset);
+                else data.write('9000000'.padStart(size), offset);
+                await fs.writeFile(dbfPath, data);
+                await fs.copyFile(memoPath, dbfPath.slice(0, -4) + path.extname(filename));
+
+                let message = '';
+                await (await DBFFile.open(dbfPath)).readRecords().catch(err => message = err.message);
+                expect(message).equals('Error reading memo file (read past end).');
+
+                let records = await (await DBFFile.open(dbfPath, {readMode: 'loose'})).readRecords();
+                delete expected[0][name];
+                expect(records).deep.equals(expected);
+            });
+        }
+    });
 });
