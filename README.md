@@ -107,8 +107,9 @@ are all tolerated. Unsupported/missing field types are still present in the `fie
 the record data returned by the `readRecords(...)` method.
 
 Truncated files (ie with fewer records than the file header says) are also tolerated in this mode. Only the records that
-are really in the file are returned, so there may be fewer than `recordCount`. In the default 'strict' mode, reading past
-the end of a truncated file is reported as an error.
+are really in the file are returned, so there may be fewer than `recordCount`. If a memo value runs past the end of the
+memo file, that field will be missing from the record. In the default 'strict' mode, reading past the end of a truncated
+file is reported as an error.
 
 
 ### API
@@ -175,7 +176,8 @@ interface OpenOptions {
      *   issue a descriptive error.
      * - 'loose': ignore unrecognised file versions, unsupported field types, and missing memo files and attempt to
      *   continue reading the file. Any unsupported field types encountered will be present in field descriptors but
-     *   missing from read records. If the file is truncated, only the records that are really there are read.
+     *   missing from read records. If the file is truncated, only the records that are really there are read. Memo
+     *   values that run past the end of the memo file are missing from read records.
      */
     readMode?: 'strict' | 'loose'
 
