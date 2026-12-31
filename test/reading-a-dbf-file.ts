@@ -450,6 +450,37 @@ describe('Reading a DBF file', () => {
         });
     });
 
+    it('decodes UTF-8 fields independently and strips only one leading BOM', async () => {
+        let dbfPath = path.join(__dirname, './fixtures/encodings.out.dbf');
+        let source = await DBFFile.create(dbfPath, [
+            {name: 'NAME', type: 'C', size: 12},
+            {name: 'CODE', type: 'C', size: 1},
+        ]);
+        try {
+            // Write the exact bytes via Latin-1. The last two fields split a UTF-8 sequence at the field boundary.
+            await source.appendRecords([
+                {NAME: Buffer.from('\uFEFFAgliè').toString('latin1'), CODE: 'A'},
+                {NAME: Buffer.from('\uFEFF\uFEFF東京').toString('latin1'), CODE: 'B'},
+                {NAME: '12345678901\xc2', CODE: '\x80'},
+            ]);
+
+            let dbf = await DBFFile.open(dbfPath, {encoding: 'UTF-8'});
+            expect(await dbf.readRecords()).deep.equals([
+                {NAME: 'Agliè', CODE: 'A'},
+                {NAME: '\uFEFF東京', CODE: 'B'},
+                {NAME: '12345678901\uFFFD', CODE: '\uFFFD'},
+            ]);
+
+            let mixed = await DBFFile.open(dbfPath, {encoding: {default: 'utf8', CODE: 'windows-1252'}});
+            let codes = [];
+            for await (let row of mixed) codes.push(row.CODE);
+            expect(codes).deep.equals(['A', 'B', '€']);
+        }
+        finally {
+            await fs.unlink(dbfPath);
+        }
+    });
+
     it('reads a very large memo value in a reasonable time', async function () {
         // This takes about a second if the time is proportional to the memo size, but about a minute if the
         // value read so far is copied again for every block.
