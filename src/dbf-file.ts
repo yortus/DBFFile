@@ -341,6 +341,21 @@ async function readRecordsFromDBF(dbf: DBFFile, maxCount: number) {
         let substrAt = (start: number, len: number, enc: string) => iconv.decode(buffer.slice(start, start + len), enc);
         let int32At = (start: number, len: number) => buffer.slice(start, start + len).readInt32LE(0);
 
+        // Choose a native decoder once for common file-wide encodings. Per-field overrides still use iconv-lite.
+        if (typeof dbf._encoding === 'string') {
+            let enc = getEncoding(dbf._encoding).toLowerCase();
+            if (enc === 'iso-8859-1' || enc === 'latin1') {
+                substrAt = (start, len) => buffer.toString('latin1', start, start + len);
+            }
+            else if (enc === 'utf8' || enc === 'utf-8') {
+                substrAt = (start, len) => {
+                    let text = buffer.toString('utf8', start, start + len);
+                    // Like iconv-lite, strip a single leading BOM from each UTF-8 field.
+                    return text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
+                };
+            }
+        }
+
         // Read records in chunks, until enough records have been read.
         let records: Array<Record<string, unknown> & {[DELETED]?: true}> = [];
         while (true) {
